@@ -19,6 +19,17 @@ enum NotificationActionID {
 /// Show Details (log) and Retry (PRD §11.5).
 @MainActor
 enum Notifier {
+    /// The uploaded link a notification click should open: only http(s), so a
+    /// server reply can't make a click launch some other URL handler.
+    nonisolated static func webURL(_ string: String?) -> URL? {
+        guard let string, let url = URL(string: string),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host?.isEmpty == false
+        else { return nil }
+        return url
+    }
+
     static func registerCategories() {
         let success = UNNotificationCategory(
             identifier: NotificationCategory.success,
