@@ -279,11 +279,17 @@ struct CaptureHotkeyRow: View {
 struct HotkeyRecorder: View {
     let action: HotkeyAction
     @ObservedObject var store: ConfigStore
+    @ObservedObject private var hotkeyManager = HotkeyManager.shared
     @State private var recording = false
     @State private var monitor: Any?
 
     var body: some View {
         HStack {
+            if hotkeyManager.failedActions.contains(action) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                    .help("macshot couldn't register this shortcut. Another app may already use it.")
+            }
             Button(recording ? "Press keys…" : currentLabel) {
                 recording ? stopRecording() : startRecording()
             }
@@ -306,6 +312,10 @@ struct HotkeyRecorder: View {
 
     private func startRecording() {
         recording = true
+        // A registered hotkey fires instead of reaching the monitor, so a
+        // combination macshot already uses could never be recorded again.
+        // stopRecording registers them back.
+        HotkeyManager.shared.unregisterAll()
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Esc cancels
                 stopRecording()
@@ -319,7 +329,7 @@ struct HotkeyRecorder: View {
                 keyCode: UInt32(event.keyCode),
                 carbonModifiers: modifiers
             )
-            store.updateHotkeys { $0.setBinding(binding, for: action) }
+            store.update { $0.hotkeys.setBinding(binding, for: action) }
             stopRecording()
             return nil
         }
@@ -327,10 +337,10 @@ struct HotkeyRecorder: View {
 
     private func stopRecording() {
         recording = false
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-        }
-        monitor = nil
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        HotkeyManager.shared.apply(store.config.hotkeys)
     }
 }
 
