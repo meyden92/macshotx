@@ -144,6 +144,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let actionID = response.actionIdentifier
 
         Task { @MainActor in
+            // Clicking the banner opens the uploaded link, like ShareX;
+            // without an upload it reveals the file like the Reveal action.
+            if actionID == UNNotificationDefaultActionIdentifier,
+               let link = Notifier.webURL(urlString) {
+                NSWorkspace.shared.open(link)
+                return
+            }
             switch actionID {
             case NotificationActionID.reveal, UNNotificationDefaultActionIdentifier:
                 if let filePath {
