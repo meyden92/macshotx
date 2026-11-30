@@ -171,8 +171,11 @@ extension HotkeyBinding {
 /// System-wide hotkeys via Carbon RegisterEventHotKey (PRD §8.1). Unlike a
 /// CGEventTap, this path needs no Accessibility permission.
 @MainActor
-final class HotkeyManager {
+final class HotkeyManager: ObservableObject {
     static let shared = HotkeyManager()
+
+    /// Actions whose last registration failed; the Hotkeys pane flags them.
+    @Published private(set) var failedActions: Set<HotkeyAction> = []
 
     /// Receives the action when its hotkey fires.
     var handler: ((HotkeyAction) -> Void)?
@@ -217,9 +220,12 @@ final class HotkeyManager {
                 Log.error("Could not register hotkey for \(settings.label(for: action)) (status \(status))")
             }
         }
+        failedActions = Set(failed)
         return failed
     }
 
+    /// Drops every registration without touching failedActions; the recorder
+    /// uses it so macshot's own hotkeys don't swallow the keys being recorded.
     func unregisterAll() {
         for ref in refs.values {
             UnregisterEventHotKey(ref)
