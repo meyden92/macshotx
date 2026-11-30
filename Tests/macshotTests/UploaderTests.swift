@@ -224,6 +224,52 @@ func sxcuImportMapsShareXFields() throws {
 }
 
 @Test
+func sxcuImportConvertsLegacyPlaceholders() throws {
+    // Pre-13.7 ShareX syntax: no Version key, $…$ placeholders.
+    let sxcu = #"""
+    {
+      "RequestURL": "https://up.example.com/sharex",
+      "Body": "MultipartFormData",
+      "Arguments": { "filename": "$filename$", "text": "$input$", "token": "abc$1" },
+      "URL": "$json:data.link$",
+      "ThumbnailURL": "$json:data.thumbnail$"
+    }
+    """#
+    let custom = try SxcuImporter.parse(Data(sxcu.utf8)).custom
+    #expect(custom.urlTemplate == "{json:data.link}")
+    #expect(custom.thumbnailURLTemplate == "{json:data.thumbnail}")
+    #expect(custom.arguments["filename"] == "{filename}")
+    #expect(custom.arguments["text"] == "{input}")
+    // A lone $ is not a placeholder.
+    #expect(custom.arguments["token"] == "abc$1")
+}
+
+@Test
+func sxcuImportKeepsModernFilesVerbatim() throws {
+    let sxcu = #"""
+    { "Version": "13.7.0", "RequestURL": "https://up.example.com/u",
+      "Arguments": { "price": "$5$" }, "URL": "{json:url}" }
+    """#
+    let custom = try SxcuImporter.parse(Data(sxcu.utf8)).custom
+    #expect(custom.arguments["price"] == "$5$")
+    #expect(custom.urlTemplate == "{json:url}")
+}
+
+@Test
+func requestExpandsFilenameAndBlanksInput() throws {
+    var settings = CustomUploaderSettings()
+    settings.requestURL = "https://up.example.com/u"
+    settings.arguments = ["filename": "{filename}", "text": "{input}"]
+    let request = try CustomUploader.buildRequest(
+        settings: settings, data: Data(), filename: "shot.png",
+        contentType: "image/png", boundary: "B"
+    )
+    let body = String(data: request.httpBody!, encoding: .utf8)!
+    #expect(body.contains("name=\"filename\"\r\n\r\nshot.png\r\n"))
+    #expect(body.contains("name=\"text\"\r\n\r\n\r\n"))
+}
+
+@Test
 func sxcuImportRejectsGarbage() {
     #expect(throws: UploadError.self) {
         _ = try SxcuImporter.parse(Data("not json".utf8))
