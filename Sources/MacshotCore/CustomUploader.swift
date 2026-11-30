@@ -12,8 +12,12 @@ enum CustomUploader {
         boundary: String = "macshot-\(UUID().uuidString)"
     ) throws -> URLRequest {
         let context = FilenameTemplate.Context()
+        // `%` filename tokens, then ShareX's `{filename}`; `{input}` is the
+        // text-uploader input, which an image upload never has.
         func expand(_ template: String) -> String {
             FilenameTemplate.expand(template, context: context)
+                .replacingOccurrences(of: "{filename}", with: filename)
+                .replacingOccurrences(of: "{input}", with: "")
         }
 
         guard var components = URLComponents(string: expand(settings.requestURL)),
@@ -235,24 +239,46 @@ enum SxcuImporter {
         destination.kind = .customHTTP
         destination.name = (root["Name"] as? String) ?? "Imported uploader"
 
+        let legacy = isLegacy(version: root["Version"] as? String)
+        func template(_ value: String) -> String {
+            legacy ? modernize(value) : value
+        }
+
         var custom = CustomUploaderSettings()
-        custom.requestURL = requestURL
+        custom.requestURL = template(requestURL)
         // Older ShareX exports use "RequestType" instead of "RequestMethod".
         custom.requestMethod = (root["RequestMethod"] as? String)
             ?? (root["RequestType"] as? String)
             ?? "POST"
-        custom.headers = (root["Headers"] as? [String: String]) ?? [:]
-        custom.parameters = (root["Parameters"] as? [String: String]) ?? [:]
-        custom.arguments = stringify(root["Arguments"] as? [String: Any] ?? [:])
+        custom.headers = ((root["Headers"] as? [String: String]) ?? [:]).mapValues(template)
+        custom.parameters = ((root["Parameters"] as? [String: String]) ?? [:]).mapValues(template)
+        custom.arguments = stringify(root["Arguments"] as? [String: Any] ?? [:]).mapValues(template)
         custom.bodyType = (root["Body"] as? String) ?? "MultipartFormData"
         custom.fileFormName = (root["FileFormName"] as? String) ?? "file"
-        custom.body = (root["Data"] as? String) ?? ""
-        custom.urlTemplate = (root["URL"] as? String) ?? ""
-        custom.thumbnailURLTemplate = (root["ThumbnailURL"] as? String) ?? ""
-        custom.deletionURLTemplate = (root["DeletionURL"] as? String) ?? ""
+        custom.body = template((root["Data"] as? String) ?? "")
+        custom.urlTemplate = template((root["URL"] as? String) ?? "")
+        custom.thumbnailURLTemplate = template((root["ThumbnailURL"] as? String) ?? "")
+        custom.deletionURLTemplate = template((root["DeletionURL"] as? String) ?? "")
         custom.regexList = (root["RegexList"] as? [String]) ?? []
         destination.custom = custom
         return destination
+    }
+
+    /// ShareX switched from `$name$` to `{name}` placeholders in 13.7; files
+    /// without a Version predate it.
+    private static func isLegacy(version: String?) -> Bool {
+        guard let version else { return true }
+        return version.compare("13.7", options: .numeric) == .orderedAscending
+    }
+
+    /// Rewrite `$name$` / `$name:arg$` to `{name}` / `{name:arg}`, as ShareX
+    /// does when it loads an old file. A lone `$` is left alone.
+    private static func modernize(_ value: String) -> String {
+        value.replacingOccurrences(
+            of: #"\$([A-Za-z]+(?::[^$]*)?)\$"#,
+            with: "{$1}",
+            options: .regularExpression
+        )
     }
 
     private static func stringify(_ dict: [String: Any]) -> [String: String] {
